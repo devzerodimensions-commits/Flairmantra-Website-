@@ -1,5 +1,5 @@
 import React, {useEffect, useRef, useState} from 'react';
-import {Heart, X, ShoppingBag, ChevronLeft, ChevronRight, ArrowRight, Eye} from 'lucide-react';
+import {Heart, X, ShoppingBag, ChevronLeft, ChevronRight, ArrowRight, Eye, Play} from 'lucide-react';
 import {useStore, money, pid, productUrl, discountOf, comparePriceOf, isNew, sizesOf, colorsOf, swatchColor, photographedColor} from './store';
 
 export function Link({to, children, onClick, ...rest}) {
@@ -121,14 +121,55 @@ export function SectionHead({eyebrow, title, text, link, linkLabel = 'View all'}
 }
 
 // The brand photo has the name and tagline in the picture, so it is always shown whole, never cropped.
-export function MeetFlairMantra({link = true}) {
-  return <section className="sf-meet">
+// `compact` is the narrow card that sits beside the client reviews on the home page.
+export function MeetFlairMantra({link = true, compact = false}) {
+  const Tag = compact ? 'aside' : 'section';
+  return <Tag className={`sf-meet ${compact ? 'compact' : ''}`}>
     <div className="sf-meet-img"><img src="/images/flairmantra-brand.jpg" alt="FlairMantra: Elevate Your Essence. Wear Your Confidence, Celebrate Your Style." loading="lazy"/></div>
     <div className="sf-meet-copy">
       <p className="sf-eyebrow">Meet FlairMantra</p>
       <h2>Wear your confidence, celebrate your style</h2>
-      <p>FlairMantra celebrates Indian occasion wear through expressive colour, timeless silhouettes and thoughtful craftsmanship, created to help you feel confidently yourself at every celebration.</p>
+      <p>{compact ? 'Indian occasion wear with expressive colour, timeless silhouettes and thoughtful craftsmanship.' : 'FlairMantra celebrates Indian occasion wear through expressive colour, timeless silhouettes and thoughtful craftsmanship, created to help you feel confidently yourself at every celebration.'}</p>
       {link && <div><Link to="/about" className="sf-btn">Our story <ArrowRight/></Link></div>}
+    </div>
+  </Tag>;
+}
+
+// Bridal feature: lives on the Festive Edit page (moved off the home page to keep it short).
+export function BridalAtelier() {
+  return <section className="sf-editorial">
+    <div className="sf-editorial-img"><img src="/images/wedding-bridal.png" alt="Bridal lehenga" loading="lazy"/></div>
+    <div className="sf-editorial-copy">
+      <p className="sf-eyebrow">The Bridal Atelier</p>
+      <h2>Made for your forever moment</h2>
+      <p>Heirloom-worthy ensembles brought to life with intricate handwork, rich textiles and a distinctly modern soul. Speak to a stylist for sizing help and made-to-measure questions.</p>
+      <div className="sf-editorial-actions"><Link to="/category/festive-edit" className="sf-btn">Discover bridal <ArrowRight/></Link><Link to="/contact" className="sf-btn sf-btn-ghost">Book a stylist</Link></div>
+    </div>
+  </section>;
+}
+
+// Nothing downloads until a shopper presses play, and only one video plays at a time.
+export function Reel({src, title}) {
+  const video = useRef(null);
+  const [started, setStarted] = useState(false);
+  const stopOthers = e => document.querySelectorAll('.sf-reel video').forEach(v => { if (v !== e.currentTarget) v.pause(); });
+  return <figure className="sf-reel">
+    <div className="sf-reel-media">
+      <video ref={video} src={`${src}.mp4`} poster={`${src}.jpg`} preload="none" playsInline controls={started} onPlay={stopOthers} onEnded={() => setStarted(false)}/>
+      {!started && <button type="button" onClick={() => { setStarted(true); video.current.play(); }} aria-label={`Play video: ${title}`}><Play/></button>}
+    </div>
+    <figcaption>{title}</figcaption>
+  </figure>;
+}
+
+// Short videos and products in one row; each video is sized so its height matches the product photos.
+export function VideoProductRow({eyebrow, title, link, linkLabel, videos, items}) {
+  if (!items.length && !videos.length) return null;
+  return <section className="sf-section">
+    <SectionHead eyebrow={eyebrow} title={title} link={link} linkLabel={linkLabel}/>
+    <div className="sf-vp-row" style={{'--cols': [...videos.map(() => 'minmax(0, .75fr)'), ...items.map(() => 'minmax(0, 1fr)')].join(' ')}}>
+      {videos.map(v => <Reel key={v.src} {...v}/>)}
+      {items.map(p => <ProductCard key={pid(p)} p={p}/>)}
     </div>
   </section>;
 }

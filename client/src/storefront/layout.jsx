@@ -1,13 +1,13 @@
 import React, {useEffect, useMemo, useState} from 'react';
 import {Search, UserRound, Heart, ShoppingBag, Menu, X, ChevronDown, ChevronRight, Home, LayoutGrid, Truck, Trash2, Minus, Plus, Instagram, Facebook, Youtube, ArrowRight, ShieldCheck, RotateCcw, Mail, Phone, MapPin} from 'lucide-react';
-import {useStore, API, money, pid, productUrl, collections, inCollection, groupOf, slugify} from './store';
+import {useStore, API, money, pid, productUrl, collections, inCollection, groupOf, slugify, visibleSubs} from './store';
 import {Link, QuickView} from './components';
 
 function useMenu() {
   const {content} = useStore();
   return useMemo(() => {
     const saved = content['header-menu'];
-    const items = saved?.length ? saved.filter(x => x.active !== false).map(x => ({label: x.label, to: x.url || '/'})) : [{label: 'Shop All', to: '/shop'}, ...collections.map(c => ({label: c.name, to: `/category/${c.slug}`}))];
+    const items = saved?.length ? saved.filter(x => x.active !== false).map(x => ({label: x.label, to: x.url || '/'})) : [{label: 'Shop All Styles', to: '/shop'}, ...collections.map(c => ({label: c.name, to: `/category/${c.slug}`}))];
     return items.filter(x => !['/about', '/contact'].includes(x.to));
   }, [content]);
 }
@@ -18,9 +18,14 @@ function MegaPanel({slug, close}) {
   const groups = [...new Set(items.map(groupOf))];
   const cat = categories.find(c => (c.id || slugify(c.name)) === slug);
   const featured = items.slice(0, 2);
+  const subs = visibleSubs(products, slug);
   if (!items.length) return null;
   return <div className="sf-mega" onMouseLeave={close}>
-    <div className="sf-mega-inner">
+    <div className={`sf-mega-inner ${subs.length ? 'has-subs' : ''}`}>
+      {subs.length > 0 && <div className="sf-mega-col">
+        <h4>Collections</h4>
+        {subs.map(c => <Link key={c.slug} to={`/category/${c.slug}`} onClick={close}>{c.name}</Link>)}
+      </div>}
       <div className="sf-mega-col">
         <h4>Shop by type</h4>
         <Link to={`/category/${slug}`} onClick={close}>View all</Link>
@@ -63,7 +68,7 @@ function SearchBox({onDone, autoFocus}) {
 }
 
 export function Header() {
-  const {settings, cartCount, wishlist, user, setCartOpen, route} = useStore();
+  const {settings, cartCount, wishlist, user, setCartOpen, route, products} = useStore();
   const menu = useMenu();
   const [mega, setMega] = useState(null);
   const [drawer, setDrawer] = useState(false);
@@ -119,7 +124,13 @@ export function Header() {
         </div>
         <Link to="/account" className="sf-drawer-account"><UserRound/><span>{user ? <>Hi, <b>{user.name}</b></> : <>Sign in <small>or create an account</small></>}</span><ChevronRight/></Link>
         <div className="sf-drawer-links">
-          {menu.map(item => <Link key={item.label} to={item.to}>{item.label}<ChevronRight/></Link>)}
+          {menu.map(item => {
+            const subs = item.to.startsWith('/category/') ? visibleSubs(products, item.to.split('/')[2]) : [];
+            return <React.Fragment key={item.label}>
+              <Link to={item.to}>{item.label}<ChevronRight/></Link>
+              {subs.map(c => <Link key={c.slug} to={`/category/${c.slug}`} className="sf-drawer-sub">{c.name}<ChevronRight/></Link>)}
+            </React.Fragment>;
+          })}
         </div>
         <div className="sf-drawer-links sf-drawer-secondary">
           <Link to="/wishlist">Wishlist</Link><Link to="/track-order">Track order</Link><Link to="/about">Our story</Link><Link to="/contact">Contact us</Link><Link to="/shipping-returns">Shipping &amp; returns</Link>
@@ -200,7 +211,7 @@ function Newsletter() {
 }
 
 export function Footer() {
-  const {settings, freeShipping} = useStore();
+  const {settings, freeShipping, products} = useStore();
   const tel = n => `tel:${String(n).replace(/\D/g, '')}`;
   return <>
     <section className="sf-promises">
@@ -220,7 +231,7 @@ export function Footer() {
             {settings.youtube && <a href={settings.youtube} target="_blank" rel="noreferrer" aria-label="YouTube"><Youtube/></a>}
           </div>
         </div>
-        <div><h4>Shop</h4><Link to="/shop">Shop all</Link>{collections.map(c => <Link key={c.slug} to={`/category/${c.slug}`}>{c.name}</Link>)}</div>
+        <div><h4>Shop</h4><Link to="/shop">Shop all styles</Link>{collections.map(c => <React.Fragment key={c.slug}><Link to={`/category/${c.slug}`}>{c.name}</Link>{visibleSubs(products, c.slug).map(s => <Link key={s.slug} to={`/category/${s.slug}`}>{s.name}</Link>)}</React.Fragment>)}</div>
         <div><h4>Help</h4><Link to="/account">My account</Link><Link to="/track-order">Track order</Link><Link to="/shipping-returns">Shipping &amp; returns</Link><Link to="/contact">Contact us</Link><Link to="/about">Our story</Link></div>
         <div className="sf-footer-contact"><h4>Get in touch</h4>
           <a href={`mailto:${settings.email}`}><Mail/> {settings.email}</a>

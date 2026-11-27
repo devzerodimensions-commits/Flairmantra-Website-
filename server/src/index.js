@@ -34,9 +34,10 @@ const PRIVATE_KEYS = ['coupons', 'users', 'media'];
 const ADMIN_KEYS = [...PUBLIC_KEYS, ...PRIVATE_KEYS];
 
 let fallbackCatalog = {products: [], categories: []};
+let catalogReleases = [];
 try {
   const file = ['../../client/src/clientCatalog.js', '../../frontend/src/clientCatalog.js'].map(p => path.resolve(serverDir, p)).find(p => fs.existsSync(p));
-  if (file) fallbackCatalog = (await import(`file://${file.replace(/\\/g, '/')}`)).clientCatalog;
+  if (file) ({clientCatalog: fallbackCatalog, catalogReleases = []} = await import(`file://${file.replace(/\\/g, '/')}`));
 } catch (e) { console.warn('Could not load starter catalog:', e.message); }
 
 let dbReady = false;
@@ -48,6 +49,38 @@ else {
     console.log('Postgres connected');
     await seedOwner();
   } catch (e) { console.error('Database unavailable — running in demo mode:', e.message); }
+  if (dbReady) await seedCatalogReleases().catch(e => console.error('Could not add new catalog products:', e.message));
+}
+
+// New products and categories ship in clientCatalog.js as numbered releases. Each release is copied into
+// the saved catalog once, so it shows on the live store and in the admin panel; whatever the owner edits
+// or deletes afterwards is left alone.
+async function seedCatalogReleases() {
+  const kv = await getKv(['products', 'categories', 'catalog-releases']);
+  const done = new Set(kv['catalog-releases'] || []);
+  const todo = catalogReleases.filter(r => !done.has(r.id));
+  if (!todo.length) return;
+  // Nothing saved yet means the store still shows the full starter catalog, which already includes these.
+  let products = Array.isArray(kv.products) && kv.products.length ? kv.products : null;
+  let categories = Array.isArray(kv.categories) && kv.categories.length ? kv.categories : null;
+  const catId = c => String(c.id || c.name || '').toLowerCase().replace(/&/g, 'and').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  for (const release of todo) {
+    for (const id of products ? release.productIds || [] : []) {
+      const p = fallbackCatalog.products.find(x => x.id === id);
+      if (p && !products.some(x => String(x.id || x._id) === id)) products = [...products, p];
+    }
+    for (const id of categories ? release.categoryIds || [] : []) {
+      const c = fallbackCatalog.categories.find(x => x.id === id);
+      if (!c || categories.some(x => catId(x) === id)) continue;
+      let at = -1; // place a sub-category right after its parent and any earlier siblings
+      categories.forEach((x, i) => { if (c.parent && (catId(x) === c.parent || x.parent === c.parent)) at = i; });
+      categories = at < 0 ? [...categories, c] : [...categories.slice(0, at + 1), c, ...categories.slice(at + 1)];
+    }
+  }
+  if (products) await setKv('products', products);
+  if (categories) await setKv('categories', categories);
+  await setKv('catalog-releases', [...done, ...todo.map(r => r.id)]);
+  console.log(`Catalog updated: ${todo.map(r => r.id).join(', ')}`);
 }
 
 // The owner account comes from ADMIN_EMAIL / ADMIN_PASSWORD so the password never lives in the code.
@@ -363,9 +396,60 @@ app.get('/api/admin/customers', needDb, adminAuth, wrap(async (req, res) => {
 /* ---------- Website ---------- */
 
 const clientDist = ['../../client/dist', '../../frontend/dist'].map(p => path.resolve(serverDir, p)).find(p => fs.existsSync(p)) || path.resolve(serverDir, '../../client/dist');
+
+// SEO: search engines and social apps (Facebook, WhatsApp) read these without running the storefront's JavaScript.
+const SITE_URL = (process.env.SITE_URL || 'https://flairmantra.com').replace(/\/+$/, '');
+const slugOf = s => String(s || '').toLowerCase().trim().replace(/&/g, 'and').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+const htmlEsc = s => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const xmlEsc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const absUrl = u => (/^https?:\/\//.test(u) ? u : SITE_URL + (String(u).startsWith('/') ? '' : '/') + u);
+const inCategory = (p, id) => [p.category, p.subcategory, ...(p.collections || [])].some(x => slugOf(x) === id);
+async function catalog() {
+  const {kv, products} = await storeData();
+  return {products: products.filter(p => (p.status || 'active') === 'active'), categories: kv.categories?.length ? kv.categories : fallbackCatalog.categories};
+}
+
+app.get('/sitemap.xml', wrap(async (req, res) => {
+  const {products, categories} = await catalog();
+  const cats = categories.map(c => ({id: c.id || slugOf(c.name), parent: c.parent})).filter(c => !c.parent || products.some(p => inCategory(p, c.id)));
+  const paths = ['/', '/shop', '/category/new-arrivals', '/category/sale', ...cats.map(c => `/category/${c.id}`), '/about', '/contact', '/shipping-returns', ...products.map(p => `/product/${encodeURIComponent(pid(p))}`)];
+  res.type('application/xml').set('Cache-Control', 'public, max-age=3600');
+  res.send(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${[...new Set(paths)].map(p => `  <url><loc>${xmlEsc(SITE_URL + p)}</loc></url>`).join('\n')}\n</urlset>\n`);
+}));
+
+async function pageMeta(urlPath) {
+  const [, first, second] = urlPath.split('/');
+  if (!second || !['product', 'category'].includes(first)) return null;
+  const {products, categories} = await catalog();
+  const key = decodeURIComponent(second);
+  if (first === 'product') {
+    const p = products.find(x => pid(x) === key);
+    if (!p) return null;
+    const summary = String(p.details || p.description || p.name).trim().replace(/\.?$/, '.');
+    return {title: `${p.metaTitle || p.name} | FlairMantra Canada`, description: `${summary} $${Number(p.price).toFixed(2)} CAD. Free shipping in Canada over $75.`, image: p.image, type: 'product'};
+  }
+  const c = categories.find(x => (x.id || slugOf(x.name)) === key);
+  const name = c?.name || key.replace(/-/g, ' ').replace(/\b\w/g, m => m.toUpperCase());
+  return {title: `${name} | FlairMantra Canada`, description: `Shop ${name} at FlairMantra${c?.subtitle ? ` — ${c.subtitle}` : ''}. Indian occasion wear delivered across Canada, free shipping over $75.`, image: c?.image};
+}
+
+let indexHtml = null;
+function renderIndex(urlPath, meta) {
+  indexHtml ??= fs.readFileSync(path.join(clientDist, 'index.html'), 'utf8');
+  const url = SITE_URL + (urlPath === '/' ? '/' : urlPath.replace(/\/+$/, ''));
+  const tags = {'og:url': url, ...(meta && {'og:title': meta.title, 'og:description': meta.description, 'og:type': meta.type || 'website', 'twitter:title': meta.title, 'twitter:description': meta.description}), ...(meta?.image && {'og:image': absUrl(meta.image), 'twitter:image': absUrl(meta.image)})};
+  let html = indexHtml.replace(/(<link rel="canonical" href=")[^"]*/, (m, a) => a + htmlEsc(url));
+  if (meta) html = html.replace(/<title>[^<]*<\/title>/, () => `<title>${htmlEsc(meta.title)}</title>`).replace(/(<meta name="description" content=")[^"]*/, (m, a) => a + htmlEsc(meta.description));
+  for (const [k, v] of Object.entries(tags)) html = html.replace(new RegExp(`(<meta (?:property|name)="${k}" content=")[^"]*`), (m, a) => a + htmlEsc(v));
+  return html;
+}
+
 app.use(express.static(clientDist));
 app.use('/api', (req, res) => res.status(404).json({message: 'Not found'}));
-app.get('/{*splat}', (req, res) => res.sendFile(path.join(clientDist, 'index.html')));
+app.get('/{*splat}', wrap(async (req, res) => {
+  const meta = await pageMeta(req.path).catch(() => null);
+  res.set('Cache-Control', 'no-cache').type('html').send(renderIndex(req.path, meta));
+}));
 app.use((err, req, res, next) => {
   if (!err.status) console.error(err);
   res.status(err.status || 500).json({message: err.status ? err.message : 'Something went wrong. Please try again.'});

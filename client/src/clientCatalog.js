@@ -4,8 +4,19 @@ const images = {
   bridal: '/images/wedding-bridal.png',
   men: '/images/men-emerald-sherwani.png',
   fusion: '/social/flairmantra-white-navratri.jpeg',
-  accessories: '/images/accessories/kundan-necklace.jpg'
+  accessories: '/images/accessories/kundan-necklace.jpg',
+  suits: '/images/suits/zisa-3805-front.jpg',
+  navratri: '/images/navratri/purple-chevron-chaniya-choli.jpg',
+  western: '/images/catalog/indigo-fusion-dress.png',
+  summer: '/images/catalog/mustard-kurta.png',
+  winter: '/images/catalog/blush-chanderi-saree.png'
 };
+
+const suitDetails = 'Three-piece set: printed kurta with an embroidered yoke, matching Afghani salwar and a coordinated dupatta.';
+const suit = (id, name, color, front, back) => ({
+  ...product(id, name, 'Women', '3-Piece Suits', '', color, 'S-M-L-XL-2XL', 59.99, suitDetails, front, 'New'),
+  collections: ['Women', '3-Piece Suits'], galleryImages: [back]
+});
 
 const product = (id, name, category, subcategory, fabric, colors, sizes, price, details, image, badge='') => ({
   id, name, category, subcategory, collections:[category], brand:'FlairMantra', fabric,
@@ -19,7 +30,12 @@ export const clientCatalog = {
     {id:'men',name:'Men',subtitle:'Kurtas, sherwanis & refined layers',image:images.men},
     {id:'festive-edit',name:'Festive Edit',subtitle:'Celebration-ready statement styles',image:images.festive},
     {id:'fusion-wear',name:'Fusion Wear',subtitle:'Indian craft, contemporary silhouettes',image:images.fusion},
-    {id:'accessories',name:'Accessories',subtitle:'The finishing touch',image:images.accessories}
+    {id:'accessories',name:'Accessories',subtitle:'The finishing touch',image:images.accessories},
+    {id:'3-piece-suits',name:'3-Piece Suits',parent:'women',subtitle:'Kurta, salwar & dupatta sets',image:images.suits},
+    {id:'navratri',name:'Navratri',parent:'festive-edit',subtitle:'Chaniya cholis made for garba',image:images.navratri},
+    {id:'western-collection',name:'Western Collection',parent:'women',subtitle:'Dresses, co-ords & easy western styles',image:images.western},
+    {id:'summer-trend',name:'Summer Trend',parent:'women',subtitle:'Light, breezy styles for warm days',image:images.summer},
+    {id:'winter-trend',name:'Winter Trend',parent:'women',subtitle:'Rich fabrics & layers for the cold season',image:images.winter}
   ],
   products:[
     {...product('fm-wk-01','FlairMantra Classic Cotton Kurta','Women','Kurtas & Tunics','100% Cotton','Mustard, Teal, Rust','XS-S-M-L-XL-2XL-3XL-4XL',39.99,'Straight cut, side slits, mandarin collar','/images/catalog/mustard-kurta.png','New'),productType:'variable',variationImages:[{color:'Mustard',image:'/images/catalog/mustard-kurta.png'},{color:'Teal',image:'/images/catalog/mustard-kurta-teal.png'},{color:'Rust',image:'/images/catalog/mustard-kurta-rust.png'}]},
@@ -49,6 +65,23 @@ export const clientCatalog = {
     product('fm-ab-01','Maroon Embroidered Potli Bag','Accessories','Bags & Clutches','Velvet, Zari','Maroon, Gold','One Size',46.00,'Round velvet potli with zari florals, pearl trim and handcrafted tassels.','/images/accessories/embroidered-potli.jpg','New'),
     product('fm-ab-02','Black & Gold Bridal Clutch','Accessories','Bags & Clutches','Velvet, Metal Frame','Black, Gold','One Size',64.00,'Structured occasion clutch with dimensional floral embroidery and chain strap.','/images/accessories/bridal-clutch.jpg'),
     product('fm-as-01','Jewel Paisley Silk Scarf','Accessories','Scarves & Masks','Silk Blend','Emerald, Magenta, Teal','One Size',38.00,'Soft jewel-tone paisley scarf with a refined satin finish and hand-rolled edges.','/images/accessories/silk-scarf.jpg'),
-    product('fm-as-02','Festive Mask & Scarf Set','Accessories','Scarves & Masks','Cotton Silk','Burgundy, Gold','One Size',44.00,'Coordinated festive scarf and reusable fabric mask with delicate gold motifs.','/images/accessories/mask-scarf-set.jpg')
+    product('fm-as-02','Festive Mask & Scarf Set','Accessories','Scarves & Masks','Cotton Silk','Burgundy, Gold','One Size',44.00,'Coordinated festive scarf and reusable fabric mask with delicate gold motifs.','/images/accessories/mask-scarf-set.jpg'),
+    suit('fm-w3-3805','Pink Rose Print 3-Piece Suit','Pink','/images/suits/zisa-3805-front.jpg','/images/suits/zisa-3805-back.jpg'),
+    suit('fm-w3-3806','Coral Floral 3-Piece Suit','Coral','/images/suits/zisa-3806-front.jpg','/images/suits/zisa-3806-back.jpg'),
+    suit('fm-w3-3803','Sky Blue Floral 3-Piece Suit','Sky Blue','/images/suits/zisa-3803-front.jpg','/images/suits/zisa-3803-back.jpg'),
+    suit('fm-w3-green','Sage Green Bloom 3-Piece Suit','Sage','/images/suits/zisa-green-front.jpg','/images/suits/zisa-green-back.jpg'),
+    suit('fm-w3-chevron','Ivory Chevron Print 3-Piece Suit','Ivory','/images/suits/zisa-chevron-front.jpg','/images/suits/zisa-chevron-back.jpg'),
+    {...product('fm-nv-01','Purple Chevron Mirror-Work Chaniya Choli','Festive Edit','Chaniya Choli','','Purple','XS-S-M-L-XL-2XL',149.00,'Flared chevron-print chaniya with mirror and gota borders, an embroidered choli and a bandhani-style dupatta. Made for garba nights.',images.navratri,'New'),collections:['Women','Festive Edit','Navratri']}
   ]
 };
+
+// Products and categories added after the store went live. The server adds each release to the
+// database once (see seedCatalogReleases in server/src/index.js), so they appear in the admin panel
+// and can be edited there; anything the owner later deletes stays deleted.
+export const catalogReleases = [
+  {
+    id: '2026-11-black-friday',
+    categoryIds: ['3-piece-suits', 'navratri', 'western-collection', 'summer-trend', 'winter-trend'],
+    productIds: ['fm-w3-3805', 'fm-w3-3806', 'fm-w3-3803', 'fm-w3-green', 'fm-w3-chevron', 'fm-nv-01']
+  }
+];

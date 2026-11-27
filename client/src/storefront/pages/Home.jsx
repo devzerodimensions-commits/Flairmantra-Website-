@@ -1,7 +1,14 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {ArrowRight, ChevronLeft, ChevronRight, Instagram, Play, Quote} from 'lucide-react';
-import {useStore, isNew, slugify} from '../store';
-import {Link, MeetFlairMantra, ProductRail, ProductCarousel, ProductGrid, SectionHead} from '../components';
+import {useStore, isNew, slugify, inCollection, pid} from '../store';
+import {Link, MeetFlairMantra, ProductRail, ProductCarousel, SectionHead, VideoProductRow} from '../components';
+import {useSeo, useJsonLd, DEFAULT_DESCRIPTION} from '../seo';
+
+// Poster slides carry their own artwork and text, so they are always shown whole (never cropped).
+const posterSlides = [
+  {id: 'poster-black-friday', poster: true, image: '/images/banners/black-friday-flyer.jpg', alt: 'FlairMantra Black Friday deal on fashion and traditional wear. Shop now.', eyebrow: 'Black Friday weekend', title: 'The Black Friday deal is on', copy: 'New 3-piece suits, festive wear and more for every celebration.', link: '/category/3-piece-suits', button: 'Shop 3-piece suits'},
+  {id: 'poster-founders', poster: true, image: '/images/flairmantra-brand.jpg', alt: 'FlairMantra founders. Elevate your essence: wear your confidence, celebrate your style.', eyebrow: 'Meet FlairMantra', title: 'Wear your confidence, celebrate your style', copy: 'Indian occasion wear with expressive colour, timeless silhouettes and thoughtful craftsmanship.', link: '/about', button: 'Our story'}
+];
 
 const bannerDefaults = [
   {id: 'hero-wedding', eyebrow: 'The Wedding Edit 2026', title: 'Tradition, reimagined.', copy: 'Heirloom-worthy lehengas, sarees and sherwanis for every celebration.', image: '/images/wedding-bridal.png', link: '/category/festive-edit', button: 'Shop the edit'},
@@ -11,7 +18,7 @@ const bannerDefaults = [
 ];
 
 const sectionDefaults = {
-  navratri: {eyebrow: 'Navratri special', title: 'Dance-ready favourites', productIds: ['fm-wl-01', 'fm-wl-02', 'fm-wl-03', 'fm-wl-04'], link: '/category/festive-edit', active: true},
+  navratri: {eyebrow: 'Festive Edit · Navratri', title: 'Garba-ready chaniya cholis', productIds: ['fm-wl-01', 'fm-wl-02', 'fm-wl-03', 'fm-wl-04'], link: '/category/navratri', active: true},
   men: {eyebrow: 'The men’s edit', title: 'Tradition, tailored for him', productIds: ['fm-mk-01', 'fm-mk-02', 'fm-ms-01', 'fm-mj-01'], link: '/category/men', active: true},
   jewelry: {eyebrow: 'The finishing touch', title: 'Jewelry & accessories', productIds: ['fm-aj-01', 'fm-aj-02', 'fm-ab-01', 'fm-ab-02'], link: '/category/accessories', active: true},
   testimonials: {eyebrow: 'Real people. Real flair.', title: 'Loved by our clients', active: true, items: [
@@ -28,74 +35,99 @@ const socialDefaults = [
   {id: 's5', url: '/social/flairmantra-grey-navratri.jpeg', caption: 'Festive ready, made for every you.'}
 ];
 
+const navratriVideos = [
+  {src: '/videos/navratri-collection-1', title: 'Navratri collection'},
+  {src: '/videos/navratri-collection-2', title: 'Chaniya choli colours'}
+];
+const jewelryVideos = [{src: '/videos/jewelry-necklace', title: 'Statement necklace'}];
+
+const buttonLabel = b => (b.button || 'Shop now').toLowerCase().replace(/^\w/, c => c.toUpperCase());
+
+function HeroSlide({b, active, eager}) {
+  const tab = active ? 0 : -1;
+  const loading = eager ? 'eager' : 'lazy';
+  const copy = <div className="sf-hs-copy">
+    {b.eyebrow && <p className="sf-eyebrow">{b.eyebrow}</p>}
+    <h2>{b.title}</h2>
+    {b.copy && <p>{b.copy}</p>}
+    <Link to={b.link || '/shop'} className="sf-btn sf-btn-gold" tabIndex={tab}>{buttonLabel(b)} <ArrowRight/></Link>
+  </div>;
+  return <div className={`sf-hs-slide ${b.poster ? 'poster' : 'photo'}`} role="group" aria-roledescription="slide" aria-hidden={!active}>
+    {b.poster ? <>
+      <img className="sf-hs-blur" src={b.image} alt="" loading={loading}/>
+      <div className="sf-wrap sf-hs-poster">
+        <Link to={b.link} className="sf-hs-poster-img" tabIndex={tab}><img src={b.image} alt={b.alt || b.title} loading={loading}/></Link>
+        {copy}
+      </div>
+    </> : <>
+      <img className="sf-hs-photo" src={b.image} alt="" loading={loading}/>
+      <div className="sf-wrap sf-hs-inner">{copy}</div>
+    </>}
+  </div>;
+}
+
+// Slides move sideways like a poster carousel. A copy of the first slide sits at the end so the
+// last-to-first step keeps moving forward; once it lands, the track jumps back without animating.
 function Hero() {
   const saved = useStore().content.banners;
-  const slides = [bannerDefaults[0], ...(saved || bannerDefaults.slice(1))].filter(b => b.active !== false);
-  const [i, setI] = useState(0);
+  const slides = [...posterSlides, bannerDefaults[0], ...(saved || bannerDefaults.slice(1))].filter(b => b.active !== false);
+  const n = slides.length;
+  const [pos, setPos] = useState(0);
+  const [anim, setAnim] = useState(true);
   const [paused, setPaused] = useState(false);
-  useEffect(() => { if (paused || slides.length < 2) return; const t = setInterval(() => setI(x => (x + 1) % slides.length), 5500); return () => clearInterval(t); }, [paused, slides.length]);
-  const move = d => setI(x => (x + d + slides.length) % slides.length);
-  return <section className="sf-hero" onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)} aria-roledescription="carousel">
-    {slides.map((b, n) => <div key={b.id} className={`sf-hero-slide ${n === i ? 'on' : ''}`} aria-hidden={n !== i}>
-      <img src={b.image} alt="" loading={n ? 'lazy' : 'eager'}/>
-      <div className="sf-hero-copy sf-wrap">
-        <p className="sf-eyebrow">{b.eyebrow}</p>
-        <h1>{b.title}</h1>
-        <p>{b.copy}</p>
-        <Link to={b.link || '/shop'} className="sf-btn sf-btn-gold" tabIndex={n === i ? 0 : -1}>{(b.button || 'Shop now').toLowerCase().replace(/^\w/, c => c.toUpperCase())} <ArrowRight/></Link>
-      </div>
-    </div>)}
-    {slides.length > 1 && <>
-      <button className="sf-hero-arrow prev" onClick={() => move(-1)} aria-label="Previous slide"><ChevronLeft/></button>
-      <button className="sf-hero-arrow next" onClick={() => move(1)} aria-label="Next slide"><ChevronRight/></button>
-      <div className="sf-hero-dots">{slides.map((b, n) => <button key={b.id} className={n === i ? 'on' : ''} onClick={() => setI(n)} aria-label={`Slide ${n + 1}`}/>)}</div>
+  const touch = useRef(null);
+  const next = () => { setAnim(true); setPos(p => Math.min(p + 1, n)); };
+  const prev = () => {
+    if (pos > 0) { setAnim(true); setPos(pos - 1); return; }
+    setAnim(false); setPos(n);
+    requestAnimationFrame(() => requestAnimationFrame(() => { setAnim(true); setPos(n - 1); }));
+  };
+  // The 5-second timer restarts on every move, so a slide picked by hand stays up for the full time.
+  useEffect(() => {
+    if (paused || n < 2 || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const t = setInterval(() => { if (!document.hidden) next(); }, 5000);
+    return () => clearInterval(t);
+  }, [paused, n, pos]);
+  useEffect(() => {
+    if (pos !== n) return;
+    const t = setTimeout(() => { setAnim(false); setPos(0); }, 850);
+    return () => clearTimeout(t);
+  }, [pos, n]);
+  useEffect(() => {
+    if (anim) return;
+    const r = requestAnimationFrame(() => requestAnimationFrame(() => setAnim(true)));
+    return () => cancelAnimationFrame(r);
+  }, [anim]);
+  const current = pos % n;
+  const track = n > 1 ? [...slides, slides[0]] : slides;
+  return <section className="sf-hs" aria-roledescription="carousel" aria-label="Featured collections"
+    onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)} onFocus={() => setPaused(true)} onBlur={() => setPaused(false)}
+    onTouchStart={e => { touch.current = e.touches[0].clientX; setPaused(true); }}
+    onTouchEnd={e => { const dx = e.changedTouches[0].clientX - (touch.current ?? 0); if (Math.abs(dx) > 40) (dx < 0 ? next : prev)(); setPaused(false); }}>
+    <div className={`sf-hs-track ${anim ? '' : 'no-anim'}`} style={{transform: `translateX(${-pos * 100}%)`}}>
+      {track.map((b, k) => <HeroSlide key={`${b.id}-${k}`} b={b} active={k === pos && k < n} eager={k === 0 || Math.abs(k - pos) <= 1}/>)}
+    </div>
+    {n > 1 && <>
+      <button className="sf-hero-arrow prev" onClick={prev} aria-label="Previous slide"><ChevronLeft/></button>
+      <button className="sf-hero-arrow next" onClick={next} aria-label="Next slide"><ChevronRight/></button>
+      <div className="sf-hs-dots">{slides.map((b, k) => <button key={b.id} className={k === current ? 'on' : ''} onClick={() => { setAnim(true); setPos(k); }} aria-label={`Slide ${k + 1}: ${b.title}`} aria-current={k === current}/>)}</div>
     </>}
-  </section>;
-}
-
-const diwaliVideos = [
-  {src: '/videos/diwali-sale', title: 'Pre-Diwali Sale'},
-  {src: '/videos/diwali-offer', title: 'Designer outfits'},
-  {src: '/videos/diwali-deals', title: 'Pre-Diwali deals'},
-  {src: '/videos/diwali-lehenga', title: 'Festive lehengas'}
-];
-
-// Nothing downloads until a shopper presses play, and only one video plays at a time.
-function Reel({src, title}) {
-  const video = useRef(null);
-  const [started, setStarted] = useState(false);
-  const stopOthers = e => document.querySelectorAll('.sf-reel video').forEach(v => { if (v !== e.currentTarget) v.pause(); });
-  return <figure className="sf-reel">
-    <div className="sf-reel-media">
-      <video ref={video} src={`${src}.mp4`} poster={`${src}.jpg`} preload="none" playsInline controls={started} onPlay={stopOthers} onEnded={() => setStarted(false)}/>
-      {!started && <button type="button" onClick={() => { setStarted(true); video.current.play(); }} aria-label={`Play video: ${title}`}><Play/></button>}
-    </div>
-    <figcaption>{title}</figcaption>
-  </figure>;
-}
-
-function DiwaliVideos() {
-  return <section className="sf-diwali">
-    <div className="sf-wrap">
-      <SectionHead eyebrow="Pre-Diwali Sale is on" title="Celebrate Diwali with FlairMantra" link="/category/festive-edit" linkLabel="Shop festive"/>
-      <div className="sf-reels">{diwaliVideos.map(v => <Reel key={v.src} {...v}/>)}</div>
-    </div>
   </section>;
 }
 
 function CategoryStrip() {
   const {categories, products} = useStore();
+  const tiles = categories.map(c => {
+    const slug = c.id || slugify(c.name);
+    return {c, slug, count: products.filter(p => inCollection(p, slug)).length};
+  }).filter(t => t.count > 0 || !t.c.parent); // new sub-categories appear once they have products
   return <section className="sf-section sf-cats">
     <SectionHead eyebrow="Shop by category" title="Find your occasion"/>
     <div className="sf-cat-row">
-      {categories.map(c => {
-        const slug = c.id || slugify(c.name);
-        const count = products.filter(p => [...(p.collections || []), p.category].some(x => slugify(x) === slug)).length;
-        return <Link key={slug} to={`/category/${slug}`} className="sf-cat">
-          <span className="sf-cat-img"><img src={c.image} alt="" loading="lazy"/></span>
-          <b>{c.name}</b><small>{count ? `${count} styles` : c.subtitle}</small>
-        </Link>;
-      })}
+      {tiles.map(({c, slug, count}) => <Link key={slug} to={`/category/${slug}`} className="sf-cat">
+        <span className="sf-cat-img"><img src={c.image} alt="" loading="lazy"/></span>
+        <b>{c.name}</b><small>{count ? `${count} styles` : c.subtitle}</small>
+      </Link>)}
     </div>
   </section>;
 }
@@ -125,28 +157,19 @@ function PriceBands() {
   </section>;
 }
 
-function Editorial() {
-  return <section className="sf-editorial">
-    <div className="sf-editorial-img"><img src="/images/wedding-bridal.png" alt="Bridal lehenga" loading="lazy"/></div>
-    <div className="sf-editorial-copy">
-      <p className="sf-eyebrow">The Bridal Atelier</p>
-      <h2>Made for your forever moment</h2>
-      <p>Heirloom-worthy ensembles brought to life with intricate handwork, rich textiles and a distinctly modern soul. Speak to a stylist for sizing help and made-to-measure questions.</p>
-      <div className="sf-editorial-actions"><Link to="/category/festive-edit" className="sf-btn">Discover bridal <ArrowRight/></Link><Link to="/contact" className="sf-btn sf-btn-ghost">Book a stylist</Link></div>
-    </div>
-  </section>;
-}
-
-function Testimonials({config}) {
-  const items = (config.items || []).filter(x => x.quote);
-  if (config.active === false || !items.length) return null;
-  return <section className="sf-section sf-reviews">
-    <SectionHead eyebrow={config.eyebrow} title={config.title}/>
-    <div className="sf-review-row">{items.map(r => <figure key={r.id} className="sf-review">
-      {r.video ? <video src={r.video} poster={r.poster} controls playsInline preload="metadata"/> : r.poster && <img src={r.poster} alt="" loading="lazy"/>}
-      <blockquote><Quote aria-hidden/>{r.quote}</blockquote>
-      <figcaption><b>{r.name}</b><small>{r.location}</small></figcaption>
-    </figure>)}</div>
+// Client reviews with the Meet FlairMantra card beside them, so the brand story no longer needs its own full-width block.
+function ReviewsAndStory({config}) {
+  const items = config.active === false ? [] : (config.items || []).filter(x => x.quote);
+  return <section className={`sf-section sf-duo ${items.length ? '' : 'solo'}`}>
+    {items.length > 0 && <div className="sf-reviews">
+      <SectionHead eyebrow={config.eyebrow} title={config.title}/>
+      <div className="sf-review-row">{items.map(r => <figure key={r.id} className="sf-review">
+        {r.video ? <video src={r.video} poster={r.poster} controls playsInline preload="metadata"/> : r.poster && <img src={r.poster} alt="" loading="lazy"/>}
+        <blockquote><Quote aria-hidden/>{r.quote}</blockquote>
+        <figcaption><b>{r.name}</b><small>{r.location}</small></figcaption>
+      </figure>)}</div>
+    </div>}
+    <MeetFlairMantra compact/>
   </section>;
 }
 
@@ -163,7 +186,7 @@ function Social() {
 }
 
 export default function Home() {
-  const {products, recent, findProduct, content} = useStore();
+  const {products, recent, findProduct, content, settings} = useStore();
   const config = {...sectionDefaults, ...(content['home-sections'] || {})};
   const pick = key => {
     const s = config[key];
@@ -171,23 +194,30 @@ export default function Home() {
     return (s.productIds || []).map(findProduct).filter(p => p && (p.status || 'active') === 'active');
   };
   const newIn = products.filter(isNew);
+  const suits = products.filter(p => inCollection(p, '3-piece-suits'));
+  const navratri = config.navratri.active === false ? [] : [...products.filter(p => inCollection(p, 'navratri')), ...pick('navratri')]
+    .filter((p, i, list) => list.findIndex(x => pid(x) === pid(p)) === i).slice(0, 3);
   const recentItems = recent.map(findProduct).filter(Boolean).slice(0, 8);
-  useEffect(() => { document.title = 'FlairMantra | Indian Occasion Wear Online in Canada'; }, []);
+  useSeo({title: 'FlairMantra | Indian Occasion Wear Online in Canada', description: DEFAULT_DESCRIPTION, path: '/'});
+  useJsonLd('store', {
+    '@context': 'https://schema.org', '@type': 'ClothingStore', name: 'FlairMantra', url: location.origin, logo: location.origin + settings.logoUrl,
+    image: location.origin + '/images/flairmantra-brand.jpg', description: DEFAULT_DESCRIPTION, telephone: settings.phone1, email: settings.email,
+    address: {'@type': 'PostalAddress', streetAddress: settings.address.split('\n')[0], addressLocality: 'Ajax', addressRegion: 'ON', addressCountry: 'CA'},
+    sameAs: [settings.instagram, settings.facebook, settings.youtube].filter(Boolean)
+  });
   return <>
+    <h1 className="sf-sr-only">FlairMantra: Indian occasion wear online in Canada</h1>
     <Hero/>
-    <DiwaliVideos/>
+    <div className="sf-tint"><ProductCarousel eyebrow="Just landed" title="New arrivals" items={newIn} link="/category/new-arrivals"/></div>
     <CategoryStrip/>
-    <ProductCarousel eyebrow="Just landed" title="New arrivals" items={newIn} link="/category/new-arrivals"/>
-    <PromoSplit/>
-    {pick('navratri').length > 0 && <section className="sf-section"><SectionHead eyebrow={config.navratri.eyebrow} title={config.navratri.title} link={config.navratri.link}/><ProductGrid items={pick('navratri')}/></section>}
+    <ProductCarousel eyebrow="Kurta · Salwar · Dupatta" title="3-Piece Suits" items={suits} link="/category/3-piece-suits" linkLabel="Shop all suits"/>
     <PriceBands/>
     <ProductRail eyebrow={config.men.eyebrow} title={config.men.title} items={pick('men')} link={config.men.link}/>
-    <Editorial/>
-    <ProductRail eyebrow={config.jewelry.eyebrow} title={config.jewelry.title} items={pick('jewelry')} link={config.jewelry.link}/>
-    <MeetFlairMantra/>
-    <Testimonials config={config.testimonials}/>
+    {config.jewelry.active !== false && <VideoProductRow eyebrow={config.jewelry.eyebrow} title={config.jewelry.title} link={config.jewelry.link} videos={jewelryVideos} items={pick('jewelry')}/>}
+    {navratri.length > 0 && <VideoProductRow eyebrow={config.navratri.eyebrow} title={config.navratri.title} link={config.navratri.link} linkLabel="Shop Navratri" videos={navratriVideos} items={navratri}/>}
+    <PromoSplit/>
+    <ReviewsAndStory config={config.testimonials}/>
     {recentItems.length > 0 && <ProductRail eyebrow="Pick up where you left off" title="Recently viewed" items={recentItems}/>}
     <Social/>
-    <section className="sf-section"><SectionHead eyebrow="Everything we love" title="Shop all styles" link="/shop"/><ProductGrid items={products.filter(p => !newIn.includes(p)).slice(0, 8)}/></section>
   </>;
 }

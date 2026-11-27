@@ -1,7 +1,8 @@
 import React, {useEffect, useMemo, useState} from 'react';
 import {SlidersHorizontal, X, SearchX, ChevronDown} from 'lucide-react';
-import {useStore, collections, inCollection, groupOf, sizesOf, colorsOf, swatchColor, money, isNew, slugify} from '../store';
-import {Breadcrumbs, ProductGrid} from '../components';
+import {useStore, collections, allCollections, subCollections, parentOf, visibleSubs, inCollection, groupOf, sizesOf, colorsOf, swatchColor, money, isNew, slugify} from '../store';
+import {Breadcrumbs, ProductGrid, BridalAtelier} from '../components';
+import {useSeo} from '../seo';
 
 const PAGE = 12;
 const sorts = [['featured', 'Featured'], ['new', 'Newest first'], ['low', 'Price: low to high'], ['high', 'Price: high to low'], ['name', 'Name: A–Z']];
@@ -36,10 +37,17 @@ export default function Listing({slug = '', search = false}) {
   }, [route]);
   useEffect(() => { document.body.classList.toggle('sf-lock', drawer); }, [drawer]);
 
-  const meta = collections.find(c => c.slug === slug);
+  const meta = allCollections.find(c => c.slug === slug);
   const cat = categories.find(c => (c.id || slugify(c.name)) === slug);
-  const title = search ? (q ? `Results for “${q}”` : 'Search') : meta?.name || cat?.name || (slug ? slug.replace(/-/g, ' ') : 'Shop all');
-  useEffect(() => { document.title = `${title} | FlairMantra`; }, [title]);
+  const parentSlug = parentOf(slug);
+  const parent = collections.find(c => c.slug === parentSlug);
+  const title = search ? (q ? `Results for “${q}”` : 'Search') : meta?.name || cat?.name || (slug ? slug.replace(/-/g, ' ') : 'Shop all styles');
+  const blurb = meta?.blurb || cat?.subtitle;
+  useSeo({
+    title: `${title === 'Shop all styles' ? 'Shop All Indian Ethnic Wear' : title} | FlairMantra Canada`,
+    description: slug ? `Shop ${title} at FlairMantra${blurb ? ` — ${blurb.replace(/\.$/, '')}` : ''}. Indian occasion wear delivered across Canada, free shipping over $75.` : undefined,
+    image: cat?.image
+  });
 
   const base = useMemo(() => {
     let list = products.filter(p => inCollection(p, slug));
@@ -49,6 +57,10 @@ export default function Listing({slug = '', search = false}) {
     }
     return list;
   }, [products, slug, q]);
+
+  // Women and its sub-pages share a row of sub-collection tabs (empty ones stay hidden unless open).
+  const subTabs = search ? [] : (subCollections[slug] || subCollections[parentSlug] || []).filter(c => c.slug === slug || visibleSubs(products, parentSlug || slug).includes(c));
+  const comingSoon = !search && !base.length && !!parentSlug;
 
   const opts = useMemo(() => ({
     types: [...new Set(base.map(groupOf))],
@@ -94,13 +106,16 @@ export default function Listing({slug = '', search = false}) {
   </div>;
 
   return <div className="sf-wrap sf-listing">
-    <Breadcrumbs items={[['Home', '/'], ...(slug || search ? [['Shop', '/shop']] : []), [search ? 'Search' : title]]}/>
+    <Breadcrumbs items={[['Home', '/'], ...(slug || search ? [['Shop', '/shop']] : []), ...(parent ? [[parent.name, `/category/${parent.slug}`]] : []), [search ? 'Search' : title]]}/>
     <div className="sf-listing-head">
-      <div><h1>{title}</h1><p className="sf-muted">{shown.length} {shown.length === 1 ? 'style' : 'styles'}{cat?.subtitle ? ` · ${cat.subtitle}` : ''}</p></div>
+      <div><h1>{title}</h1><p className="sf-muted">{shown.length} {shown.length === 1 ? 'style' : 'styles'}{blurb ? ` · ${blurb}` : ''}</p></div>
     </div>
     {!search && <div className="sf-collection-tabs">
       <a href="/shop" className={!slug ? 'on' : ''} onClick={e => { e.preventDefault(); go('/shop'); }}>All</a>
-      {collections.map(c => <a key={c.slug} href={`/category/${c.slug}`} className={slug === c.slug ? 'on' : ''} onClick={e => { e.preventDefault(); go(`/category/${c.slug}`); }}>{c.name}</a>)}
+      {collections.map(c => <a key={c.slug} href={`/category/${c.slug}`} className={slug === c.slug || parentSlug === c.slug ? 'on' : ''} onClick={e => { e.preventDefault(); go(`/category/${c.slug}`); }}>{c.name}</a>)}
+    </div>}
+    {!search && subTabs.length > 0 && <div className="sf-collection-tabs sf-sub-tabs" aria-label={`${(parent || meta)?.name} collections`}>
+      {subTabs.map(c => <a key={c.slug} href={`/category/${c.slug}`} className={slug === c.slug ? 'on' : ''} onClick={e => { e.preventDefault(); go(`/category/${c.slug}`); }}>{c.name}</a>)}
     </div>}
     <div className="sf-toolbar">
       <button className="sf-btn sf-btn-ghost sf-only-mobile" onClick={() => setDrawer(true)}><SlidersHorizontal/> Filters{chips.length ? ` (${chips.length})` : ''}</button>
@@ -113,9 +128,10 @@ export default function Listing({slug = '', search = false}) {
         {shown.length ? <>
           <ProductGrid items={shown.slice(0, limit)} cols={3}/>
           {shown.length > limit && <div className="sf-more"><p className="sf-muted">Showing {limit} of {shown.length}</p><div className="sf-more-bar"><i style={{width: `${limit / shown.length * 100}%`}}/></div><button className="sf-btn sf-btn-ghost" onClick={() => setLimit(l => l + PAGE)}>Load more</button></div>}
-        </> : <div className="sf-empty"><div className="sf-empty-icon"><SearchX/></div><h2>{q && !base.length ? `No results for “${q}”` : 'No styles match these filters'}</h2><p>{q && !base.length ? 'Check the spelling or try a broader word like “saree” or “kurta”.' : 'Try removing a filter or widening the price range.'}</p>{chips.length ? <button className="sf-btn" onClick={clear}>Clear filters</button> : <button className="sf-btn" onClick={() => go('/shop')}>Browse all styles</button>}</div>}
+        </> : comingSoon ? <div className="sf-empty"><div className="sf-empty-icon"><SearchX/></div><h2>New {title.toLowerCase()} styles are on the way</h2><p>We’re adding this collection now. Explore {parent?.name.toLowerCase() || 'our latest styles'} in the meantime.</p><button className="sf-btn" onClick={() => go(parent ? `/category/${parent.slug}` : '/shop')}>Shop {parent?.name.toLowerCase() || 'all styles'}</button></div> : <div className="sf-empty"><div className="sf-empty-icon"><SearchX/></div><h2>{q && !base.length ? `No results for “${q}”` : 'No styles match these filters'}</h2><p>{q && !base.length ? 'Check the spelling or try a broader word like “saree” or “kurta”.' : 'Try removing a filter or widening the price range.'}</p>{chips.length ? <button className="sf-btn" onClick={clear}>Clear filters</button> : <button className="sf-btn" onClick={() => go('/shop')}>Browse all styles</button>}</div>}
       </section>
     </div>
+    {slug === 'festive-edit' && <BridalAtelier/>}
     {drawer && <>
       <div className="sf-overlay" onClick={() => setDrawer(false)}/>
       <aside className="sf-drawer sf-drawer-left sf-filter-drawer" aria-label="Filters">

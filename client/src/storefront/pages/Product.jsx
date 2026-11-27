@@ -2,6 +2,7 @@ import React, {useEffect, useState} from 'react';
 import {ShoppingBag, Zap, Truck, RotateCcw, ShieldCheck, ChevronDown, Ruler, X, Minus, Plus, Share2, PackageSearch} from 'lucide-react';
 import {useStore, pid, money, groupOf} from '../store';
 import {Breadcrumbs, Price, Badges, WishButton, ColorPicker, SizePicker, useVariants, ProductRail, Empty} from '../components';
+import {useSeo, useJsonLd} from '../seo';
 
 const sizeChart = [['XS', '32', '26', '35'], ['S', '34', '28', '37'], ['M', '36', '30', '39'], ['L', '38', '32', '41'], ['XL', '40', '34', '43'], ['2XL', '42', '36', '45'], ['3XL', '44', '38', '47'], ['4XL', '46', '40', '49']];
 
@@ -27,7 +28,7 @@ function SizeGuide({close}) {
 export default function Product({id}) {
   const {findProduct, products, addToCart, trackView, recent, go, notify, freeShipping} = useStore();
   const p = findProduct(id);
-  useEffect(() => { if (p) { trackView(p); document.title = `${p.metaTitle || p.name} | FlairMantra`; } }, [id]);
+  useEffect(() => { if (p) trackView(p); }, [id]);
   if (!p) return <div className="sf-wrap"><Empty icon={PackageSearch} title="This style isn’t available" text="It may have sold out or been removed." action="Browse all styles" to="/shop"/></div>;
   return <ProductView p={p} key={pid(p)} freeShipping={freeShipping} products={products} addToCart={addToCart} recent={recent} findProduct={findProduct} go={go} notify={notify}/>;
 }
@@ -43,6 +44,13 @@ function ProductView({p, freeShipping, products, addToCart, recent, findProduct,
   useEffect(() => setShot(v.image), [v.image]);
   const stock = Number(p.stock ?? 25), soldOut = stock <= 0;
   const catSlug = String(p.category || '').toLowerCase().replace(/\s+/g, '-');
+  const summary = String(p.details || p.description || `${p.name} from FlairMantra.`).trim();
+  useSeo({title: `${p.metaTitle || p.name} | FlairMantra Canada`, description: `${summary.replace(/\.?$/, '.')} ${money(p.price)} CAD. Free shipping in Canada over $75.`, image: p.image, type: 'product'});
+  useJsonLd('product', {
+    '@context': 'https://schema.org', '@type': 'Product', name: p.name, sku: pid(p), description: summary, category: p.subcategory || p.category,
+    image: gallery.map(src => (/^https?:/.test(src) ? src : location.origin + src)), brand: {'@type': 'Brand', name: p.brand || 'FlairMantra'},
+    offers: {'@type': 'Offer', url: location.origin + location.pathname, priceCurrency: 'CAD', price: Number(p.price).toFixed(2), availability: `https://schema.org/${soldOut ? 'OutOfStock' : 'InStock'}`, itemCondition: 'https://schema.org/NewCondition'}
+  });
   const related = products.filter(x => pid(x) !== pid(p) && (groupOf(x) === groupOf(p) || x.category === p.category)).slice(0, 8);
   const recentItems = recent.filter(r => r !== pid(p)).map(findProduct).filter(Boolean).slice(0, 8);
 

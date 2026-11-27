@@ -35,6 +35,22 @@ export const collections = [
   {slug: 'sale', name: 'Sale'}
 ];
 
+// Each sub-collection has its own page (/category/<slug>) and sits under its parent in the menus.
+// A product joins one when its category, sub-category or collections name it (e.g. "3-Piece Suits").
+export const subCollections = {
+  women: [
+    {slug: '3-piece-suits', name: '3-Piece Suits', blurb: 'Kurta, salwar and dupatta sets, ready to wear for every occasion.'},
+    {slug: 'western-collection', name: 'Western Collection', blurb: 'Dresses, co-ords and easy western silhouettes.'},
+    {slug: 'summer-trend', name: 'Summer Trend', blurb: 'Light, breezy styles for warm days and garden celebrations.'},
+    {slug: 'winter-trend', name: 'Winter Trend', blurb: 'Rich fabrics and layered looks for the cold season.'}
+  ],
+  'festive-edit': [
+    {slug: 'navratri', name: 'Navratri', blurb: 'Chaniya cholis with mirror work and swirl-ready flare, made for garba nights.'}
+  ]
+};
+export const allCollections = [...collections, ...Object.values(subCollections).flat()];
+export const parentOf = slug => Object.keys(subCollections).find(k => subCollections[k].some(c => c.slug === slug));
+
 export const productUrl = p => `/product/${pid(p)}`;
 export const colorsOf = p => p?.colors || p?.attributes?.colors || [];
 export const sizesOf = p => (p?.sizes?.length ? p.sizes : p?.attributes?.sizes || []);
@@ -42,13 +58,19 @@ export const groupOf = p => p?.subcategory || p?.category || 'Other';
 export const isNew = p => String(p?.badge || '').toLowerCase().includes('new');
 export const comparePriceOf = p => Number(p?.comparePrice || p?.regularPrice || 0);
 export const discountOf = p => { const c = comparePriceOf(p); return c > p.price ? Math.round((1 - p.price / c) * 100) : 0; };
+const namedIn = (p, slug) => {
+  const name = allCollections.find(c => c.slug === slug)?.name || slug;
+  return [...(p.collections || []), p.category, p.subcategory].filter(Boolean).some(c => slugify(c) === slug || String(c).toLowerCase() === name.toLowerCase());
+};
+// A parent collection (e.g. Women) also lists everything in its sub-collections.
 export const inCollection = (p, slug) => {
   if (!slug) return true;
   if (slug === 'new-arrivals') return isNew(p);
   if (slug === 'sale') return discountOf(p) > 0;
-  const name = collections.find(c => c.slug === slug)?.name || slug;
-  return [...(p.collections || []), p.category].some(c => slugify(c) === slug || String(c).toLowerCase() === name.toLowerCase());
+  return namedIn(p, slug) || (subCollections[slug] || []).some(c => namedIn(p, c.slug));
 };
+// Sub-collections are shown in menus only once they have something to sell.
+export const visibleSubs = (products, slug) => (subCollections[slug] || []).filter(c => products.some(p => namedIn(p, c.slug)));
 
 const swatches = {'royal blue': '#244a9b', 'pastel pink': '#e8b7bd', 'deep red': '#831e2b', 'deep green': '#174f37', 'sky blue': '#87ceeb', 'off-white': '#f3efe5', 'midnight blue': '#101a40', 'antique gold': '#b08d57', 'as shown': '#8a8175', forest: '#215c3d', mustard: '#d9a21b', rust: '#b7472a', ivory: '#f4efe1', blush: '#e9c3bd', sage: '#a3b18a', indigo: '#33407a', charcoal: '#3a3a3a', emerald: '#1f7a55', maroon: '#6d1a28', wine: '#5e1a2c', peach: '#f3b393', lavender: '#b9a6d6', mint: '#a8dcc2', coral: '#f07e62', lemon: '#f2e46b', beige: '#dccbad', olive: '#6b6b2e', burgundy: '#6c1d2f', magenta: '#b0206e', multi: 'linear-gradient(135deg,#bd3347 0 33%,#dfb84a 33% 66%,#286f61 66%)'};
 export const swatchColor = c => swatches[String(c).toLowerCase()] || String(c).toLowerCase().replace(/\s+/g, '');
