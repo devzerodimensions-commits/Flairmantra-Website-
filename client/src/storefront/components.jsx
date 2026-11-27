@@ -149,13 +149,14 @@ export function BridalAtelier() {
 }
 
 // Nothing downloads until a shopper presses play, and only one video plays at a time.
-export function Reel({src, title}) {
+// `video`/`poster` are full links (admin settings); `src` is the older form without the file extension.
+export function Reel({video: url, poster, src, title}) {
   const video = useRef(null);
   const [started, setStarted] = useState(false);
   const stopOthers = e => document.querySelectorAll('.sf-reel video').forEach(v => { if (v !== e.currentTarget) v.pause(); });
   return <figure className="sf-reel">
     <div className="sf-reel-media">
-      <video ref={video} src={`${src}.mp4`} poster={`${src}.jpg`} preload="none" playsInline controls={started} onPlay={stopOthers} onEnded={() => setStarted(false)}/>
+      <video ref={video} src={url || `${src}.mp4`} poster={poster ?? (src ? `${src}.jpg` : undefined)} preload="none" playsInline controls={started} onPlay={stopOthers} onEnded={() => setStarted(false)}/>
       {!started && <button type="button" onClick={() => { setStarted(true); video.current.play(); }} aria-label={`Play video: ${title}`}><Play/></button>}
     </div>
     <figcaption>{title}</figcaption>
@@ -168,7 +169,7 @@ export function VideoProductRow({eyebrow, title, link, linkLabel, videos, items}
   return <section className="sf-section">
     <SectionHead eyebrow={eyebrow} title={title} link={link} linkLabel={linkLabel}/>
     <div className="sf-vp-row" style={{'--cols': [...videos.map(() => 'minmax(0, .75fr)'), ...items.map(() => 'minmax(0, 1fr)')].join(' ')}}>
-      {videos.map(v => <Reel key={v.src} {...v}/>)}
+      {videos.map(v => <Reel key={v.id || v.video || v.src} {...v}/>)}
       {items.map(p => <ProductCard key={pid(p)} p={p}/>)}
     </div>
   </section>;

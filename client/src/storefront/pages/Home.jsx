@@ -1,31 +1,9 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {ArrowRight, ChevronLeft, ChevronRight, Instagram, Play, Quote} from 'lucide-react';
-import {useStore, isNew, slugify, inCollection, pid} from '../store';
+import {useStore, isNew, slugify, inCollection} from '../store';
 import {Link, MeetFlairMantra, ProductRail, ProductCarousel, SectionHead, VideoProductRow} from '../components';
 import {useSeo, useJsonLd, DEFAULT_DESCRIPTION} from '../seo';
-
-// Poster slides carry their own artwork and text, so they are always shown whole (never cropped).
-const posterSlides = [
-  {id: 'poster-black-friday', poster: true, image: '/images/banners/black-friday-flyer.jpg', alt: 'FlairMantra Black Friday deal on fashion and traditional wear. Shop now.', eyebrow: 'Black Friday weekend', title: 'The Black Friday deal is on', copy: 'New 3-piece suits, festive wear and more for every celebration.', link: '/category/3-piece-suits', button: 'Shop 3-piece suits'},
-  {id: 'poster-founders', poster: true, image: '/images/flairmantra-brand.jpg', alt: 'FlairMantra founders. Elevate your essence: wear your confidence, celebrate your style.', eyebrow: 'Meet FlairMantra', title: 'Wear your confidence, celebrate your style', copy: 'Indian occasion wear with expressive colour, timeless silhouettes and thoughtful craftsmanship.', link: '/about', button: 'Our story'}
-];
-
-const bannerDefaults = [
-  {id: 'hero-wedding', eyebrow: 'The Wedding Edit 2026', title: 'Tradition, reimagined.', copy: 'Heirloom-worthy lehengas, sarees and sherwanis for every celebration.', image: '/images/wedding-bridal.png', link: '/category/festive-edit', button: 'Shop the edit'},
-  {id: 'banner-women', eyebrow: 'The Women’s Edit', title: 'Drape yourself in confidence.', copy: 'Sarees, kurtas and festive silhouettes designed for modern celebrations.', image: '/images/women-blue-banarasi-saree.png', link: '/category/women', button: 'Shop women'},
-  {id: 'banner-men', eyebrow: 'The Men’s Edit', title: 'Tradition, sharply tailored.', copy: 'Refined kurtas and statement sherwanis for every important moment.', image: '/images/men-emerald-sherwani.png', link: '/category/men', button: 'Shop men'},
-  {id: 'banner-festive', eyebrow: 'Celebration Mode', title: 'Made to move. Made to shine.', copy: 'Joyful colour, mirror work and occasion-ready craft from the Festive Edit.', image: '/images/navratri-chaniya-choli.png', link: '/category/festive-edit', button: 'Explore festive'}
-];
-
-const sectionDefaults = {
-  navratri: {eyebrow: 'Festive Edit · Navratri', title: 'Garba-ready chaniya cholis', productIds: ['fm-wl-01', 'fm-wl-02', 'fm-wl-03', 'fm-wl-04'], link: '/category/navratri', active: true},
-  men: {eyebrow: 'The men’s edit', title: 'Tradition, tailored for him', productIds: ['fm-mk-01', 'fm-mk-02', 'fm-ms-01', 'fm-mj-01'], link: '/category/men', active: true},
-  jewelry: {eyebrow: 'The finishing touch', title: 'Jewelry & accessories', productIds: ['fm-aj-01', 'fm-aj-02', 'fm-ab-01', 'fm-ab-02'], link: '/category/accessories', active: true},
-  testimonials: {eyebrow: 'Real people. Real flair.', title: 'Loved by our clients', active: true, items: [
-    {id: 'review-1', name: 'Pratixa P.', location: 'Ajax, Canada', quote: 'The fit, colour and detailing were beautiful. I felt confident throughout the celebration.', poster: '/social/flairmantra-tradition-orange.jpeg'},
-    {id: 'review-2', name: 'FlairMantra Client', location: 'Toronto, Canada', quote: 'Thoughtful service and a festive outfit that looked even better in person.', poster: '/social/flairmantra-white-navratri.jpeg'}
-  ]}
-};
+import {heroSlidesFrom, homeSectionsFrom} from '../../homeDefaults';
 
 const socialDefaults = [
   {id: 's1', url: '/social/flairmantra-tradition-orange.jpeg', caption: 'Step into tradition. Shine with confidence.'},
@@ -35,13 +13,8 @@ const socialDefaults = [
   {id: 's5', url: '/social/flairmantra-grey-navratri.jpeg', caption: 'Festive ready, made for every you.'}
 ];
 
-const navratriVideos = [
-  {src: '/videos/navratri-collection-1', title: 'Navratri collection'},
-  {src: '/videos/navratri-collection-2', title: 'Chaniya choli colours'}
-];
-const jewelryVideos = [{src: '/videos/jewelry-necklace', title: 'Statement necklace'}];
-
-const buttonLabel = b => (b.button || 'Shop now').toLowerCase().replace(/^\w/, c => c.toUpperCase());
+// Older banners were typed in capitals ("SHOP NOW"); those read better in sentence case.
+const buttonLabel = b => { const t = b.button || 'Shop now'; return t === t.toUpperCase() ? t.toLowerCase().replace(/^\w/, c => c.toUpperCase()) : t; };
 
 function HeroSlide({b, active, eager}) {
   const tab = active ? 0 : -1;
@@ -69,8 +42,7 @@ function HeroSlide({b, active, eager}) {
 // Slides move sideways like a poster carousel. A copy of the first slide sits at the end so the
 // last-to-first step keeps moving forward; once it lands, the track jumps back without animating.
 function Hero() {
-  const saved = useStore().content.banners;
-  const slides = [...posterSlides, bannerDefaults[0], ...(saved || bannerDefaults.slice(1))].filter(b => b.active !== false);
+  const slides = heroSlidesFrom(useStore().content.banners).filter(b => b.active !== false && b.image);
   const n = slides.length;
   const [pos, setPos] = useState(0);
   const [anim, setAnim] = useState(true);
@@ -98,6 +70,7 @@ function Hero() {
     const r = requestAnimationFrame(() => requestAnimationFrame(() => setAnim(true)));
     return () => cancelAnimationFrame(r);
   }, [anim]);
+  if (!n) return null;
   const current = pos % n;
   const track = n > 1 ? [...slides, slides[0]] : slides;
   return <section className="sf-hs" aria-roledescription="carousel" aria-label="Featured collections"
@@ -187,16 +160,15 @@ function Social() {
 
 export default function Home() {
   const {products, recent, findProduct, content, settings} = useStore();
-  const config = {...sectionDefaults, ...(content['home-sections'] || {})};
+  const config = homeSectionsFrom(content['home-sections']);
   const pick = key => {
     const s = config[key];
     if (!s || s.active === false) return [];
     return (s.productIds || []).map(findProduct).filter(p => p && (p.status || 'active') === 'active');
   };
   const newIn = products.filter(isNew);
-  const suits = products.filter(p => inCollection(p, '3-piece-suits'));
-  const navratri = config.navratri.active === false ? [] : [...products.filter(p => inCollection(p, 'navratri')), ...pick('navratri')]
-    .filter((p, i, list) => list.findIndex(x => pid(x) === pid(p)) === i).slice(0, 3);
+  const suits = config.suits.active === false ? [] : products.filter(p => inCollection(p, '3-piece-suits'));
+  const videosOf = key => (config[key].videos || []).filter(v => v.video);
   const recentItems = recent.map(findProduct).filter(Boolean).slice(0, 8);
   useSeo({title: 'FlairMantra | Indian Occasion Wear Online in Canada', description: DEFAULT_DESCRIPTION, path: '/'});
   useJsonLd('store', {
@@ -210,11 +182,10 @@ export default function Home() {
     <Hero/>
     <div className="sf-tint"><ProductCarousel eyebrow="Just landed" title="New arrivals" items={newIn} link="/category/new-arrivals"/></div>
     <CategoryStrip/>
-    <ProductCarousel eyebrow="Kurta · Salwar · Dupatta" title="3-Piece Suits" items={suits} link="/category/3-piece-suits" linkLabel="Shop all suits"/>
+    <ProductCarousel eyebrow={config.suits.eyebrow} title={config.suits.title} items={suits} link={config.suits.link} linkLabel={config.suits.button || 'View all'}/>
     <PriceBands/>
-    <ProductRail eyebrow={config.men.eyebrow} title={config.men.title} items={pick('men')} link={config.men.link}/>
-    {config.jewelry.active !== false && <VideoProductRow eyebrow={config.jewelry.eyebrow} title={config.jewelry.title} link={config.jewelry.link} videos={jewelryVideos} items={pick('jewelry')}/>}
-    {navratri.length > 0 && <VideoProductRow eyebrow={config.navratri.eyebrow} title={config.navratri.title} link={config.navratri.link} linkLabel="Shop Navratri" videos={navratriVideos} items={navratri}/>}
+    <ProductRail eyebrow={config.men.eyebrow} title={config.men.title} items={pick('men')} link={config.men.link} linkLabel={config.men.button || 'View all'}/>
+    {['jewelry', 'navratri'].map(key => config[key].active !== false && <VideoProductRow key={key} eyebrow={config[key].eyebrow} title={config[key].title} link={config[key].link} linkLabel={config[key].button || 'View all'} videos={videosOf(key)} items={pick(key)}/>)}
     <PromoSplit/>
     <ReviewsAndStory config={config.testimonials}/>
     {recentItems.length > 0 && <ProductRail eyebrow="Pick up where you left off" title="Recently viewed" items={recentItems}/>}
