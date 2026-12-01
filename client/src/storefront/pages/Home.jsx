@@ -18,9 +18,25 @@ const buttonLabel = b => { const t = b.button || 'Shop now'; return t === t.toUp
 // "Photo position" from the admin: which part of a tall photo stays in view. Unset keeps the stylesheet's default.
 const PHOTO_FOCUS = {top: '50% 6%', center: '50% 50%', bottom: '50% 88%'};
 
+// A banner video plays (muted, looping) only while its slide is showing; the banner photo is its cover picture.
+// Slides further away don't download the video until they come up.
+function HeroVideo({src, poster, active, eager, className, style}) {
+  const ref = useRef(null);
+  useEffect(() => {
+    const v = ref.current;
+    if (!v) return;
+    v.muted = true; // phones only autoplay muted video
+    if (active && !matchMedia('(prefers-reduced-motion: reduce)').matches) v.play().catch(() => {});
+    else v.pause();
+  }, [active, src]);
+  return <video ref={ref} className={className} style={style} src={src} poster={poster || undefined} muted loop playsInline
+    preload={active ? 'auto' : eager ? 'metadata' : 'none'} aria-hidden="true"/>;
+}
+
 function HeroSlide({b, active, eager}) {
   const tab = active ? 0 : -1;
   const loading = eager ? 'eager' : 'lazy';
+  const focus = PHOTO_FOCUS[b.focus] ? {objectPosition: PHOTO_FOCUS[b.focus]} : undefined;
   const copy = <div className="sf-hs-copy">
     {b.eyebrow && <p className="sf-eyebrow">{b.eyebrow}</p>}
     <h2>{b.title}</h2>
@@ -29,13 +45,17 @@ function HeroSlide({b, active, eager}) {
   </div>;
   return <div className={`sf-hs-slide ${b.poster ? 'poster' : 'photo'}`} role="group" aria-roledescription="slide" aria-hidden={!active}>
     {b.poster ? <>
-      <img className="sf-hs-blur" src={b.image} alt="" loading={loading}/>
+      {b.image && <img className="sf-hs-blur" src={b.image} alt="" loading={loading}/>}
       <div className="sf-wrap sf-hs-poster">
-        <Link to={b.link} className="sf-hs-poster-img" tabIndex={tab}><img src={b.image} alt={b.alt || b.title} loading={loading}/></Link>
+        <Link to={b.link} className="sf-hs-poster-img" tabIndex={tab}>
+          {b.video ? <HeroVideo src={b.video} poster={b.image} active={active} eager={eager}/> : <img src={b.image} alt={b.alt || b.title} loading={loading}/>}
+        </Link>
         {copy}
       </div>
     </> : <>
-      <img className="sf-hs-photo" src={b.image} alt="" loading={loading} style={PHOTO_FOCUS[b.focus] ? {objectPosition: PHOTO_FOCUS[b.focus]} : undefined}/>
+      {b.video
+        ? <HeroVideo className="sf-hs-photo" src={b.video} poster={b.image} active={active} eager={eager} style={focus}/>
+        : <img className="sf-hs-photo" src={b.image} alt="" loading={loading} style={focus}/>}
       <div className="sf-wrap sf-hs-inner">{copy}</div>
     </>}
   </div>;
@@ -44,7 +64,7 @@ function HeroSlide({b, active, eager}) {
 // Slides move sideways like a poster carousel. A copy of the first slide sits at the end so the
 // last-to-first step keeps moving forward; once it lands, the track jumps back without animating.
 function Hero() {
-  const slides = heroSlidesFrom(useStore().content.banners).filter(b => b.active !== false && b.image);
+  const slides = heroSlidesFrom(useStore().content.banners).filter(b => b.active !== false && (b.image || b.video));
   const n = slides.length;
   const [pos, setPos] = useState(0);
   const [anim, setAnim] = useState(true);
@@ -56,10 +76,11 @@ function Hero() {
     setAnim(false); setPos(n);
     requestAnimationFrame(() => requestAnimationFrame(() => { setAnim(true); setPos(n - 1); }));
   };
-  // The 5-second timer restarts on every move, so a slide picked by hand stays up for the full time.
+  // The timer restarts on every move, so a slide picked by hand stays up for the full time.
+  // Photo slides show for 5 seconds, video slides for 12 so the clip can play.
   useEffect(() => {
     if (paused || n < 2 || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    const t = setInterval(() => { if (!document.hidden) next(); }, 5000);
+    const t = setInterval(() => { if (!document.hidden) next(); }, slides[pos % n]?.video ? 12000 : 5000);
     return () => clearInterval(t);
   }, [paused, n, pos]);
   useEffect(() => {

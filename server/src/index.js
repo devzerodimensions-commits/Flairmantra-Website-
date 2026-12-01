@@ -9,6 +9,8 @@ import nodemailer from 'nodemailer';
 import path from 'path';
 import fs from 'fs';
 import {fileURLToPath} from 'url';
+import {Transform} from 'stream';
+import {pipeline} from 'stream/promises';
 dotenv.config();
 const {pool, q, migrate, getKv, setKv} = await import('./db.js');
 const {createPayments} = await import('./payments.js');
@@ -37,7 +39,7 @@ const ADMIN_KEYS = [...PUBLIC_KEYS, ...PRIVATE_KEYS];
 // made every shopper download megabytes before a page could show, so they are written to files under /uploads
 // (outside the build folder, so deploys don't wipe them) and the settings keep only the short link.
 const uploadDir = path.resolve(process.env.UPLOAD_DIR || path.resolve(serverDir, '../../uploads'));
-const UPLOAD_TYPES = {'image/jpeg': 'jpg', 'image/jpg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif', 'image/avif': 'avif', 'video/mp4': 'mp4', 'video/webm': 'webm', 'video/quicktime': 'mov'};
+const UPLOAD_TYPES = {'image/jpeg': 'jpg', 'image/jpg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif', 'image/avif': 'avif', 'video/mp4': 'mp4', 'video/x-m4v': 'm4v', 'video/webm': 'webm', 'video/quicktime': 'mov'};
 function saveUpload(dataUrl) {
   const head = /^data:([\w.+/-]+);base64,/i.exec(dataUrl);
   const ext = head && UPLOAD_TYPES[head[1].toLowerCase()];
@@ -401,6 +403,38 @@ app.put('/api/admin/kv/:key', needDb, adminAuth, wrap(async (req, res) => {
   const {value: stored, moved} = externalizeUploads(value);
   await setKv(key, stored);
   res.json(moved ? {ok: true, value: stored} : {ok: true}); // send back the lighter copy so the admin keeps that one
+}));
+
+// Photos and videos picked in the admin are sent here as the raw file and streamed straight to disk, so even a
+// large video never sits in memory (the account has a small memory cap) or in the browser's storage.
+const MB = 1024 * 1024;
+app.post('/api/admin/upload', adminAuth, wrap(async (req, res) => {
+  const type = String(req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
+  const ext = UPLOAD_TYPES[type];
+  if (!ext) return res.status(415).json({message: 'This file type can’t be used. Upload a JPG, PNG, WebP or GIF photo, or an MP4, WebM or MOV video.'});
+  const limit = (type.startsWith('video/') ? 100 : 20) * MB;
+  const tooBig = () => Object.assign(new Error(`This file is too big (the limit is ${limit / MB} MB). Please upload a shorter or smaller file.`), {status: 413});
+  if (Number(req.headers['content-length'] || 0) > limit) throw tooBig();
+  fs.mkdirSync(uploadDir, {recursive: true});
+  const tmp = path.join(uploadDir, `.upload-${crypto.randomUUID()}`); // dot files are never served
+  const hash = crypto.createHash('sha256');
+  let size = 0;
+  const meter = new Transform({transform(chunk, enc, done) {
+    size += chunk.length;
+    if (size > limit) return done(tooBig());
+    hash.update(chunk);
+    done(null, chunk);
+  }});
+  try {
+    await pipeline(req, meter, fs.createWriteStream(tmp));
+  } catch (e) {
+    fs.rmSync(tmp, {force: true});
+    throw e.status ? e : Object.assign(new Error('The upload was interrupted. Please try again.'), {status: 400});
+  }
+  if (!size) { fs.rmSync(tmp, {force: true}); return res.status(400).json({message: 'The file is empty.'}); }
+  const name = `${hash.digest('hex').slice(0, 24)}.${ext}`; // named by content: the same file is stored once
+  fs.renameSync(tmp, path.join(uploadDir, name));
+  res.json({url: `/uploads/${name}`, size});
 }));
 
 // Orders and messages sync as upserts plus explicit removals, so a new order placed while the admin is open is never overwritten.
