@@ -33,6 +33,40 @@ const PUBLIC_KEYS = ['products', 'categories', 'site-settings', 'banners', 'home
 const PRIVATE_KEYS = ['coupons', 'users', 'media'];
 const ADMIN_KEYS = [...PUBLIC_KEYS, ...PRIVATE_KEYS];
 
+// Photos and videos picked in the admin arrive as data URLs inside these settings. Kept in the database they
+// made every shopper download megabytes before a page could show, so they are written to files under /uploads
+// (outside the build folder, so deploys don't wipe them) and the settings keep only the short link.
+const uploadDir = path.resolve(process.env.UPLOAD_DIR || path.resolve(serverDir, '../../uploads'));
+const UPLOAD_TYPES = {'image/jpeg': 'jpg', 'image/jpg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif', 'image/avif': 'avif', 'video/mp4': 'mp4', 'video/webm': 'webm', 'video/quicktime': 'mov'};
+function saveUpload(dataUrl) {
+  const head = /^data:([\w.+/-]+);base64,/i.exec(dataUrl);
+  const ext = head && UPLOAD_TYPES[head[1].toLowerCase()];
+  if (!ext) return dataUrl; // SVG and anything unexpected stay as they are
+  const bytes = Buffer.from(dataUrl.slice(head[0].length), 'base64');
+  const name = `${crypto.createHash('sha256').update(bytes).digest('hex').slice(0, 24)}.${ext}`;
+  const file = path.join(uploadDir, name);
+  if (!fs.existsSync(file)) {
+    fs.mkdirSync(uploadDir, {recursive: true});
+    fs.writeFileSync(file, bytes);
+  }
+  return `/uploads/${name}`;
+}
+function externalizeUploads(value) {
+  let moved = 0;
+  const walk = v => {
+    if (typeof v === 'string') {
+      if (!v.startsWith('data:')) return v;
+      const url = saveUpload(v);
+      if (url !== v) moved++;
+      return url;
+    }
+    if (Array.isArray(v)) return v.map(walk);
+    if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)]));
+    return v;
+  };
+  return {value: walk(value), moved};
+}
+
 let fallbackCatalog = {products: [], categories: []};
 let catalogReleases = [];
 try {
@@ -50,6 +84,20 @@ else {
     await seedOwner();
   } catch (e) { console.error('Database unavailable — running in demo mode:', e.message); }
   if (dbReady) await seedCatalogReleases().catch(e => console.error('Could not add new catalog products:', e.message));
+  if (dbReady) await moveUploadsOutOfDatabase().catch(e => console.error('Could not move uploaded files out of the database:', e.message));
+}
+
+// Settings saved before /uploads existed can still hold whole photos; move them out once at startup.
+async function moveUploadsOutOfDatabase() {
+  const kv = await getKv(ADMIN_KEYS);
+  let total = 0;
+  for (const [key, saved] of Object.entries(kv)) {
+    const {value, moved} = externalizeUploads(saved);
+    if (!moved) continue;
+    await setKv(key, value);
+    total += moved;
+  }
+  if (total) console.log(`Moved ${total} uploaded file(s) out of the database into ${uploadDir}`);
 }
 
 // New products and categories ship in clientCatalog.js as numbered releases. Each release is copied into
@@ -350,8 +398,9 @@ app.put('/api/admin/kv/:key', needDb, adminAuth, wrap(async (req, res) => {
   let value = req.body?.value;
   if (value === undefined) return res.status(400).json({message: 'Missing value'});
   if (key === 'coupons' && Array.isArray(value)) value = value.map(({used, ...c}) => c); // usage is counted by the server
-  await setKv(key, value);
-  res.json({ok: true});
+  const {value: stored, moved} = externalizeUploads(value);
+  await setKv(key, stored);
+  res.json(moved ? {ok: true, value: stored} : {ok: true}); // send back the lighter copy so the admin keeps that one
 }));
 
 // Orders and messages sync as upserts plus explicit removals, so a new order placed while the admin is open is never overwritten.
@@ -444,6 +493,8 @@ function renderIndex(urlPath, meta) {
   return html;
 }
 
+// Uploaded files are named by their content, so they never change and browsers can keep them for a year.
+app.use('/uploads', express.static(uploadDir, {immutable: true, maxAge: '365d', fallthrough: false, setHeaders: res => res.set('X-Content-Type-Options', 'nosniff')}));
 app.use(express.static(clientDist));
 app.use('/api', (req, res) => res.status(404).json({message: 'Not found'}));
 app.get('/{*splat}', wrap(async (req, res) => {

@@ -41,12 +41,22 @@ npm run build              # builds the storefront into client/dist
 npm start                  # starts server/src/index.js
 ```
 
-Keep it running with pm2 (or the existing process manager):
+Keep it running with the existing process manager. On the Zero Dimensions server it is a systemd
+user service (`systemctl --user restart flairmantra`; logs: `journalctl --user -u flairmantra`).
+Elsewhere, pm2 works too:
 
 ```bash
 pm2 restart flairmantra || pm2 start server/src/index.js --name flairmantra --cwd .
 pm2 save
 ```
+
+The server account has little memory, so build the storefront on a PC and upload `client/dist`
+rather than running `npm run build` on the server.
+
+**Keep the `uploads/` folder.** Photos and videos added in the admin are saved as files in `uploads/`
+next to `server/` (or wherever `UPLOAD_DIR` points), and the database only stores their `/uploads/...`
+links. When replacing the code, never delete or overwrite that folder, and include it in backups
+along with the database.
 
 ## 4. Check
 

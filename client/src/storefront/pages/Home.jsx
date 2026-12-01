@@ -15,6 +15,8 @@ const socialDefaults = [
 
 // Older banners were typed in capitals ("SHOP NOW"); those read better in sentence case.
 const buttonLabel = b => { const t = b.button || 'Shop now'; return t === t.toUpperCase() ? t.toLowerCase().replace(/^\w/, c => c.toUpperCase()) : t; };
+// "Photo position" from the admin: which part of a tall photo stays in view. Unset keeps the stylesheet's default.
+const PHOTO_FOCUS = {top: '50% 6%', center: '50% 50%', bottom: '50% 88%'};
 
 function HeroSlide({b, active, eager}) {
   const tab = active ? 0 : -1;
@@ -33,7 +35,7 @@ function HeroSlide({b, active, eager}) {
         {copy}
       </div>
     </> : <>
-      <img className="sf-hs-photo" src={b.image} alt="" loading={loading}/>
+      <img className="sf-hs-photo" src={b.image} alt="" loading={loading} style={PHOTO_FOCUS[b.focus] ? {objectPosition: PHOTO_FOCUS[b.focus]} : undefined}/>
       <div className="sf-wrap sf-hs-inner">{copy}</div>
     </>}
   </div>;

@@ -50,8 +50,14 @@ async function push(key) {
     snapshots[key] = next;
   } else {
     if (text === snapshots[key]) return;
-    await api(`/admin/kv/${key.slice(3)}`, 'PUT', {value: parse(text, null)});
-    snapshots[key] = text;
+    const saved = await api(`/admin/kv/${key.slice(3)}`, 'PUT', {value: parse(text, null)});
+    // The server moves uploaded photos into files and returns the lighter copy; keep that one, unless the
+    // admin has changed this setting again meanwhile (that newer change is already queued to save).
+    if (saved?.value !== undefined && localStorage.getItem(key) === text) {
+      const lighter = JSON.stringify(saved.value);
+      rawSet.call(localStorage, key, lighter);
+      snapshots[key] = lighter;
+    } else snapshots[key] = text;
   }
 }
 
